@@ -162,7 +162,6 @@ HOSTED_AGENTS.forEach(agentId => {
       res.json({
         agentId,
         role: agent.role,
-        task_name: task_name || "task",
         response: content,
         tokens: {
           input: usage.input_tokens || 0,
