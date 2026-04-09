@@ -1,0 +1,14 @@
+{
+  "name": "event-planning-agents",
+  "version": "1.0.0",
+  "description": "Multi-agent event planning service for HW7 experiments",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "author": "Nyari Nain — MIT Sloan",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}
