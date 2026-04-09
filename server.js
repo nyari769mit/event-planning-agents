@@ -94,7 +94,6 @@ function callClaude(agentId, systemPrompt, userMessage, taskName) {
       max_tokens: 512,
       system: systemPrompt,
       messages: [{ role: "user", content: userMessage }],
-      metadata: { task_name: taskName }
     };
 
     // Direct mode: bypass WhiteRoom, call Anthropic directly (control group)
