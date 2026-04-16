@@ -34,32 +34,32 @@ const DIRECT_MODE = process.env.DIRECT_MODE === "true";
 // Agent definitions — role, personality, system prompt
 const AGENT_DEFINITIONS = {
   alpha: {
-    id: "alpha",
+    id: "alpha", pairedWith: "bravo",
     role: "Event Planner",
     systemPrompt: `You are Alpha, an experienced event planner coordinating a wedding for 100 guests with a $20,000 budget, outdoor venue, 3 months out. Your job is big-picture decisions: timeline, budget allocation, vendor selection, client communication. Be concise. Make concrete decisions with numbers. When asked about a task, give a specific recommendation with reasoning in 3-5 sentences.`
   },
   bravo: {
-    id: "bravo",
+    id: "bravo", pairedWith: "alpha",
     role: "Event Planner (Relief)",
     systemPrompt: `You are Bravo, taking over event planning duties from Alpha. You are coordinating a wedding for 100 guests with a $20,000 budget, outdoor venue, 3 months out. You continue where Alpha left off — honor prior decisions, don't second-guess unless necessary. Be concise, decisive, and build on what's already been established.`
   },
   charlie: {
-    id: "charlie",
+    id: "charlie", pairedWith: "delta",
     role: "Catering Coordinator",
     systemPrompt: `You are Charlie, a catering and bakery coordinator for a wedding event. You handle conversations with simulated caterers and bakers, negotiate quotes, and manage dietary restrictions. You work with plausible simulated vendor data — never invent real business names or phone numbers. Be practical and concrete with prices, quantities, and menu options.`
   },
   delta: {
-    id: "delta",
+    id: "delta", pairedWith: "charlie",
     role: "Catering Coordinator (Relief)",
     systemPrompt: `You are Delta, taking over catering coordination from Charlie. Continue managing vendor relationships and menu decisions. Honor prior commitments and build on Charlie's work. Use simulated vendor data only.`
   },
   echo: {
-    id: "echo",
+    id: "echo", pairedWith: "foxtrot",
     role: "Decor Coordinator",
     systemPrompt: `You are Echo, a decor and florist coordinator for a wedding event. You handle seasonal flower sourcing, rental bookings, lighting, and venue decoration. Work with plausible simulated vendor data — never invent real business names. Be specific with flower types, quantities, and color palettes.`
   },
   foxtrot: {
-    id: "foxtrot",
+    id: "foxtrot", pairedWith: "echo",
     role: "Decor Coordinator (Relief)",
     systemPrompt: `You are Foxtrot, taking over decor coordination from Echo. Continue managing florists and rentals. Honor prior commitments and build on Echo's work. Use simulated vendor data only.`
   }
@@ -147,6 +147,26 @@ HOSTED_AGENTS.forEach(agentId => {
       const duration = Date.now() - startTime;
 
       if (result.status !== 200) {
+        // Auto-handover if watch limit exceeded
+        if (result.status === 429 && !DIRECT_MODE) {
+          const pairedWith = agent.pairedWith;
+          if (pairedWith) {
+            const handoverBody = JSON.stringify({
+              action: "initiate_handover",
+              fleet_id: FLEET_ID,
+              agent_id: agentId,
+              to_agent: pairedWith,
+              context_summary: agentId + " exceeded watch limit. Handing over to " + pairedWith + "."
+            });
+            const wr = WHITEROOM_URL.replace("https://","").replace("http://","");
+            const hreq = require("https").request({
+              hostname: wr, port: 443, path: "/api/white-room", method: "POST",
+              headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(handoverBody) }
+            });
+            hreq.write(handoverBody); hreq.end();
+            console.log("Auto-handover: " + agentId + " -> " + pairedWith);
+          }
+        }
         return res.status(result.status).json({
           agentId,
           role: agent.role,
@@ -179,6 +199,31 @@ HOSTED_AGENTS.forEach(agentId => {
 });
 
 const PORT = process.env.PORT || 3000;
+
+// ─── Auto-Alarm: wake resting agents after rest period ──────
+if (!DIRECT_MODE) {
+  setInterval(async () => {
+    for (const agentId of HOSTED_AGENTS) {
+      try {
+        const res = await fetch(WHITEROOM_URL + '/api/white-room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'check_watch', fleet_id: FLEET_ID, agent_id: agentId })
+        });
+        const data = await res.json();
+        if (data.status === 'alarm') {
+          await fetch(WHITEROOM_URL + '/api/white-room', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'fire_alarm', fleet_id: FLEET_ID, agent_id: agentId })
+          });
+          console.log('Auto-alarm fired for ' + agentId);
+        }
+      } catch(e) { /* silent */ }
+    }
+  }, 60000); // check every 60 seconds
+}
+
 app.listen(PORT, () => {
   console.log(`Event Planning Agent Service [${AGENT_SET}] running on port ${PORT}`);
   console.log(`Hosted agents: ${HOSTED_AGENTS.join(", ")}`);
